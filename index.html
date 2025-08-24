@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Daftar Produk/Item dari Google Sheet</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <meta name="description" content="Contoh website 1 halaman yang membaca data dari Google Sheet via Apps Script JSON API." />
+</head>
+<body class="bg-gray-50 text-gray-800">
+  <header class="sticky top-0 z-10 backdrop-blur bg-white/70 border-b">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex items-center gap-4">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-6 h-6 text-emerald-600"><path d="M19.5 6h-15A1.5 1.5 0 003 7.5v9A1.5 1.5 0 004.5 18h15a1.5 1.5 0 001.5-1.5v-9A1.5 1.5 0 0019.5 6zM5 8h14v1H5V8zm0 3h14v5.5a.5.5 0 01-.5.5h-13a.5.5 0 01-.5-.5V11z"/></svg>
+      <div>
+        <h1 class="text-xl font-semibold">Catalog dari Google Sheet</h1>
+        <p class="text-sm text-gray-500">Search, filter, dan CTA — semuanya dari Sheet ✨</p>
+      </div>
+      <a id="cta" href="https://wa.me/${WHATSAPP_NUMBER}?text=Halo,%20saya%20ingin%20tanya%20dulu" target="_blank" class="ml-auto inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-4 py-2 text-white text-sm font-medium shadow hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-400">Tanya Dulu</a>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-8">
+    <section class="mb-6">
+      <label class="block text-sm font-medium mb-2" for="q">Cari</label>
+      <input id="q" type="search" placeholder="Cari judul, deskripsi, atau harga…" class="w-full rounded-2xl border px-4 py-3 outline-none focus:ring-2 focus:ring-emerald-400" />
+      <p class="mt-2 text-xs text-gray-500">Kolom yang didukung: <code>title</code>, <code>description</code>, <code>price</code>, <code>image</code>, <code>link</code>. Semua berasal dari header di Google Sheet.</p>
+    </section>
+
+    <section id="status" class="hidden mb-6 p-4 rounded-2xl border bg-white"></section>
+
+    <section id="grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      <!-- Kartu akan di-render di sini -->
+    </section>
+  </main>
+  <footer class="max-w-6xl mx-auto px-4 pb-8 text-center text-xs text-gray-500">
+    Dibuat cepat dengan Google Sheet → JSON → website statis.
+  </footer>
+
+  <script>
+    // ==========================
+    // 1) KONFIGURASI
+    const SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbx4nEi0LewjqzbcKM71ZY3rpyowMOJYyGV0uGODzTInTDeGrT2OTRLzyrnyQW_hxQ-QiA/exec';
+    // const SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbwIce9I77rdFQWiGYLvnN4FFplq1dtSRyU4ZBFaPb8uP2OOyis8cy9rQ8OA1VstkoDLPQ/exec';
+    const GLOBAL_CTA_URL = '#';
+    const WHATSAPP_NUMBER = '6285143206644'; // ganti dengan nomor WA tujuan
+
+    // ==========================
+    // 2) UTILITAS
+    const fmtIDR = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 });
+
+    function matchQuery(item, q) {
+      if (!q) return true;
+      const hay = [item.title, item.description, item.price, item.link].map(v => String(v || '').toLowerCase()).join(' ');
+      return hay.includes(q.toLowerCase());
+    }
+
+    function el(tag, cls, children) {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (children !== undefined) {
+        if (Array.isArray(children)) children.forEach(c => e.append(c));
+        else e.append(children);
+      }
+      return e;
+    }
+
+    function convertDriveLink(url) {
+      if (!url) return '';
+      
+      // Format 1: https://drive.google.com/file/d/FILE_ID/view?usp=sharing
+      let match = url.match(/\/file\/d\/([^/]+)\//);
+      if (match) return `https://drive.google.com/uc?export=view&id=${match[1]}`;
+
+      // Format 2: https://drive.google.com/open?id=FILE_ID
+      match = url.match(/[?&]id=([^&]+)/);
+      if (match) return `https://drive.google.com/uc?export=view&id=${match[1]}`;
+
+      return url; // fallback
+    }
+
+    function cardTemplate(item) {
+      const price = item.price ? (isNaN(Number(item.price)) ? item.price : fmtIDR.format(Number(item.price))) : '';
+      const link = item.link || '#';
+      const imgURL = (item.image);
+      // const img = imgURL ? `<iframe src="${imgURL}" alt="${item.title || ''}" class="w-full h-40 object-cover rounded-xl" height="100" width="200" allow="autoplay"></iframe>` : '';
+      const img = item.image ? `<img src="${item.image}" alt="${item.title || ''}" class="w-full h-40 object-cover rounded-xl">` : '';
+
+      const wrapper = el('article', 'bg-white border rounded-2xl overflow-hidden shadow-sm hover:shadow transition');
+      wrapper.innerHTML = `
+        ${img}
+        <div class="p-4 space-y-3">
+          <div>
+            <h3 class="text-lg font-semibold">${item.title || 'Tanpa Judul'}</h3>
+            ${price ? `<p class="text-emerald-700 font-medium mt-1">${price}</p>` : ''}
+          </div>
+          ${item.description ? `<p class="text-sm text-gray-600">${item.description}</p>` : ''}
+          <div class="flex gap-2">
+            ${link && link !== '#' ? `<a href="${link}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3 py-2 text-white text-sm font-medium hover:bg-emerald-700">Kunjungi</a>` : ''}
+            <a href="https://wa.me/${WHATSAPP_NUMBER}?text=Halo,%20saya%20ingin%20beli%20${encodeURIComponent(item.title || '')}%20dengan%20harga%20${encodeURIComponent(price)}" target="_blank" class="inline-flex items-center gap-2 rounded-xl bg-green-600 px-3 py-2 text-white text-sm font-medium hover:bg-green-700">Beli via WA</a>
+          </div>
+        </div>
+      `;
+      return wrapper;
+    }
+
+    function setStatus(msg, type = 'info') {
+      const box = document.getElementById('status');
+      if (!msg) { box.classList.add('hidden'); box.textContent = ''; return; }
+      box.classList.remove('hidden');
+      box.textContent = msg;
+      box.className = `mb-6 p-4 rounded-2xl border bg-white ${type === 'error' ? 'border-red-200 text-red-700' : 'border-emerald-200 text-emerald-700'}`;
+    }
+
+    // ==========================
+    // 3) AMBIL DATA & RENDER
+    let RAW_DATA = [];
+
+    async function loadData() {
+      setStatus('Memuat data dari Google Sheet…');
+      try {
+        const res = await fetch(SHEET_API_URL, { cache: 'no-store' });
+        if (!res.ok) throw new Error('Gagal memuat: ' + res.status);
+        const data = await res.json();
+        if (!Array.isArray(data)) throw new Error('Format bukan array JSON.');
+        RAW_DATA = data.map(row => normalizeRow(row));
+        setStatus('Berhasil memuat ' + RAW_DATA.length + ' item.');
+        render();
+      } catch (err) {
+        console.error(err);
+        setStatus('Tidak bisa memuat data. Pastikan Web App di-set ke Anyone agar publik bisa akses.', 'error');
+      }
+    }
+
+    function normalizeRow(row) {
+      const obj = {};
+      Object.keys(row || {}).forEach(k => {
+        const key = String(k).trim().toLowerCase();
+        obj[key] = row[k];
+      });
+      return {
+        title: obj.title || obj.judul || '',
+        description: obj.description || obj.deskripsi || obj.desc || '',
+        price: obj.price || obj.harga || '',
+        image: obj.image || obj.gambar || '',
+        link: obj.link || obj.url || obj.cta || ''
+      };
+    }
+
+    function render() {
+      const q = document.getElementById('q').value.trim();
+      const grid = document.getElementById('grid');
+      grid.innerHTML = '';
+      const filtered = RAW_DATA.filter(item => matchQuery(item, q));
+      if (filtered.length === 0) {
+        grid.append(el('div', 'col-span-full text-center text-gray-500 py-16', 'Tidak ada data yang cocok.'));
+        return;
+      }
+      filtered.forEach(item => grid.append(cardTemplate(item)));
+    }
+
+    // ==========================
+    // 4) INIT
+    document.getElementById('q').addEventListener('input', () => render());
+    document.getElementById('cta').href = GLOBAL_CTA_URL || '#';
+    loadData();
+  </script>
+</body>
+</html>
